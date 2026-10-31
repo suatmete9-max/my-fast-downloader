@@ -663,6 +663,215 @@
         </p>
     </div>
 
+    <!-- =========================================================
+         ADD-ON: SEO TREND RESEARCH DASHBOARD
+         Existing downloader code above/below is preserved.
+         Live trend data requires a backend endpoint at /api/seo-trends.
+    ========================================================= -->
+    <style>
+        .seo-trends-panel {
+            background: rgba(255,255,255,.97);
+            border-radius: 22px;
+            padding: 22px 18px;
+            box-shadow: 0 10px 30px rgba(0,0,0,.14);
+            text-align: left;
+            color: #182038;
+        }
+        .seo-trends-panel h2 { margin: 0 0 8px; font-size: 22px; }
+        .seo-trends-intro { margin: 0 0 15px; color: #5d687c; font-size: 13px; line-height: 1.6; }
+        .seo-trends-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+        .seo-trends-controls select, .seo-trends-controls button {
+            width: 100%; min-width: 0; margin: 0; padding: 11px;
+            border-radius: 10px; font: inherit; font-size: 13px;
+        }
+        .seo-trends-controls button {
+            border: 0; background: #4f46e5; color: white; font-weight: 700; cursor: pointer;
+        }
+        .seo-trends-meta { font-size: 12px; color: #64748b; margin: 12px 0; }
+        .seo-trends-status { padding: 10px 12px; border-radius: 10px; background: #eef2ff; color: #3730a3; font-size: 12px; line-height: 1.5; }
+        .seo-trends-list { display: grid; gap: 10px; margin-top: 12px; }
+        .seo-trend-item { border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px; background: #fff; }
+        .seo-trend-item strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
+        .seo-trend-item p { margin: 5px 0 9px; font-size: 12px; line-height: 1.5; color: #64748b; }
+        .seo-trend-links { display: flex; flex-wrap: wrap; gap: 8px; }
+        .seo-trend-links a { color: #4338ca; font-size: 12px; font-weight: 700; text-decoration: none; }
+        .seo-trends-note { margin-top: 12px; font-size: 11px; line-height: 1.6; color: #64748b; }
+        @media (max-width: 420px) { .seo-trends-controls { grid-template-columns: 1fr; } }
+    </style>
+
+    <section class="seo-trends-panel" id="seoTrendsPanel" aria-labelledby="seoTrendsTitle">
+        <h2 id="seoTrendsTitle">🌍 SEO Trends & Keyword Research</h2>
+        <p class="seo-trends-intro">
+            Research video-downloader keywords for high-value markets. Trend popularity does not guarantee CPC,
+            rankings, traffic, or ad earnings.
+        </p>
+
+        <div class="seo-trends-controls">
+            <select id="seoTrendCountry" aria-label="Choose target country">
+                <option value="US">United States</option>
+                <option value="GB">United Kingdom</option>
+                <option value="CA">Canada</option>
+                <option value="DE">Germany</option>
+                <option value="AU">Australia</option>
+                <option value="NZ">New Zealand</option>
+                <option value="CH">Switzerland</option>
+                <option value="NL">Netherlands</option>
+                <option value="NO">Norway</option>
+                <option value="SE">Sweden</option>
+            </select>
+            <button type="button" id="seoTrendRefresh">↻ Check Latest Data</button>
+        </div>
+
+        <div class="seo-trends-meta" id="seoTrendUpdated">Last checked: not yet checked</div>
+        <div class="seo-trends-status" id="seoTrendStatus" role="status" aria-live="polite">
+            Connecting to the site's SEO trends service…
+        </div>
+        <div class="seo-trends-list" id="seoTrendResults"></div>
+        <p class="seo-trends-note">
+            Live results require your Render backend to provide <code>/api/seo-trends?country=US</code>
+            (or the selected country). This panel does not invent live trend figures. The refresh schedule
+            runs at approximately 08:00, 14:00 and 20:00 India time only while this page is open; for
+            updates while nobody is visiting, configure a server-side scheduled job.
+        </p>
+    </section>
+
+    <script>
+    (() => {
+        "use strict";
+
+        const countrySelect = document.getElementById("seoTrendCountry");
+        const refreshButton = document.getElementById("seoTrendRefresh");
+        const statusBox = document.getElementById("seoTrendStatus");
+        const resultsBox = document.getElementById("seoTrendResults");
+        const updatedBox = document.getElementById("seoTrendUpdated");
+        const endpoint = "/api/seo-trends";
+        let lastScheduledSlot = "";
+
+        const countryNames = {
+            US: "United States", GB: "United Kingdom", CA: "Canada", DE: "Germany",
+            AU: "Australia", NZ: "New Zealand", CH: "Switzerland", NL: "Netherlands",
+            NO: "Norway", SE: "Sweden"
+        };
+
+        function addLink(container, label, href) {
+            const a = document.createElement("a");
+            a.textContent = label;
+            a.href = href;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            container.appendChild(a);
+        }
+
+        function renderResults(items, country) {
+            resultsBox.replaceChildren();
+            if (!Array.isArray(items) || items.length === 0) {
+                statusBox.textContent = "The trends service connected, but it returned no keywords for " +
+                    countryNames[country] + ". Try another country or check the backend data source.";
+                return;
+            }
+
+            items.slice(0, 20).forEach((item) => {
+                const term = typeof item.keyword === "string" ? item.keyword.trim() : "";
+                if (!term) return;
+
+                const card = document.createElement("article");
+                card.className = "seo-trend-item";
+                const title = document.createElement("strong");
+                title.textContent = term;
+                card.appendChild(title);
+
+                const details = document.createElement("p");
+                const parts = [];
+                if (item.category) parts.push("Category: " + String(item.category));
+                if (item.source) parts.push("Source: " + String(item.source));
+                if (item.searchVolume) parts.push("Search volume: " + String(item.searchVolume));
+                if (item.competition) parts.push("Ad competition: " + String(item.competition));
+                if (item.cpc) parts.push("CPC estimate: " + String(item.cpc));
+                details.textContent = parts.length ? parts.join(" • ") :
+                    "Research this keyword before creating content.";
+                card.appendChild(details);
+
+                const links = document.createElement("div");
+                links.className = "seo-trend-links";
+                const trendsUrl = "https://trends.google.com/trends/explore?geo=" +
+                    encodeURIComponent(country) + "&q=" + encodeURIComponent(term);
+                const searchUrl = "https://www.google.com/search?q=" + encodeURIComponent(term);
+                addLink(links, "Check Google Trends ↗", trendsUrl);
+                addLink(links, "Check Google Search ↗", searchUrl);
+                card.appendChild(links);
+                resultsBox.appendChild(card);
+            });
+
+            statusBox.textContent = "Loaded keyword research for " + countryNames[country] +
+                ". CPC and search-volume values are estimates only when supplied by a connected data source.";
+        }
+
+        async function loadSeoTrends() {
+            const country = countrySelect.value;
+            refreshButton.disabled = true;
+            refreshButton.textContent = "Checking…";
+            statusBox.textContent = "Requesting current keyword data for " + countryNames[country] + "…";
+
+            try {
+                const response = await fetch(endpoint + "?country=" + encodeURIComponent(country), {
+                    method: "GET",
+                    headers: { "Accept": "application/json" },
+                    cache: "no-store"
+                });
+                if (!response.ok) {
+                    throw new Error("SEO endpoint returned HTTP " + response.status);
+                }
+
+                const data = await response.json();
+                renderResults(data.keywords || data.trends || [], country);
+                const timestamp = data.updatedAt ? new Date(data.updatedAt) : new Date();
+                updatedBox.textContent = "Last checked: " + timestamp.toLocaleString() +
+                    " • Country: " + countryNames[country];
+            } catch (error) {
+                resultsBox.replaceChildren();
+                statusBox.textContent =
+                    "Live keyword service is not connected yet. The existing downloader still works. " +
+                    "To activate live trends, add a backend route at " + endpoint +
+                    " that returns JSON like {\"updatedAt\":\"2026-10-31T08:00:00Z\"," +
+                    "\"keywords\":[{\"keyword\":\"YouTube to MP4 converter\",\"source\":\"Google Trends\"}]}. " +
+                    "Use an authorized data source; do not put API secrets in this HTML.";
+                updatedBox.textContent = "Last checked: " + new Date().toLocaleString() +
+                    " • Country: " + countryNames[country];
+                console.warn("SEO trends endpoint unavailable:", error);
+            } finally {
+                refreshButton.disabled = false;
+                refreshButton.textContent = "↻ Check Latest Data";
+            }
+        }
+
+        function indiaTimeParts() {
+            const parts = new Intl.DateTimeFormat("en-GB", {
+                timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit",
+                hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit"
+            }).formatToParts(new Date());
+            return Object.fromEntries(parts.map(p => [p.type, p.value]));
+        }
+
+        function checkScheduledRefresh() {
+            const t = indiaTimeParts();
+            const hour = Number(t.hour);
+            const slot = hour >= 20 ? "20" : hour >= 14 ? "14" : hour >= 8 ? "08" : "";
+            const dayKey = t.year + "-" + t.month + "-" + t.day;
+            if (!slot) return;
+            const key = dayKey + "-" + slot;
+            if (lastScheduledSlot !== key) {
+                lastScheduledSlot = key;
+                loadSeoTrends();
+            }
+        }
+
+        refreshButton.addEventListener("click", loadSeoTrends);
+        countrySelect.addEventListener("change", loadSeoTrends);
+        loadSeoTrends();
+        setInterval(checkScheduledRefresh, 60 * 1000);
+    })();
+    </script>
+
     <footer>
         <p>&copy; 2026 All-in-One Downloader</p> <p> Developer Contact: <a href="mailto:developerappwebsite@gmail.com" style="color: white;text-decoration: none;">developerappwebsite@gmail.com</a></p>
     </footer>
