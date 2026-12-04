@@ -1,5 +1,5 @@
-const CACHE = 'fd-shell-v1';
-const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CACHE = 'fd-shell-v3';
+const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/favicon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -14,13 +14,19 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || u.origin !== location.origin) return;
-  if (u.pathname.startsWith('/download') || u.pathname === '/ping') return;
+  if (/^\/(download|api|ping|admin)/.test(u.pathname)) return;
+
   if (r.mode === 'navigate') {
-    e.respondWith(fetch(r).then(res => {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put('/', copy));
-      return res;
-    }).catch(() => caches.match('/')));
+    if (u.pathname !== '/') return;
+    // Homepage turant cache se, fresh copy background me
+    e.respondWith(caches.match('/').then(cached => {
+      const net = fetch(r).then(res => {
+        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('/', copy)); }
+        return res;
+      });
+      if (cached) { e.waitUntil(net.catch(() => {})); return cached; }
+      return net.catch(() => caches.match('/'));
+    }));
     return;
   }
   e.respondWith(caches.match(r).then(m => m || fetch(r).then(res => {

@@ -7,9 +7,107 @@ const http = require('http');
 const app = express();
 app.use(cors());
 app.use(express.json());
+// ==========================================
+// ADMIN CONFIG + STATS + LOGIN
+// ==========================================
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+app.set('trust proxy', 1);
+
+// Render free me disk reset hoti hai; persistent disk ho to DATA_DIR uski taraf point karo
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const CFG_FILE = path.join(DATA_DIR, 'config.json');
+const STATS_FILE = path.join(DATA_DIR, 'stats.json');
+const envKeys = (process.env.RAPIDAPI_KEYS || '').split(',').map(s => s.trim()).filter(Boolean);
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+
+const DEFAULT_CFG = {
+    downloadsEnabled: true, notice: '',
+    adsEnabled: true, adLink: 'https://omg10.com/4/11726573', adCooldownMin: 5, showBanners: true,
+    telegramLink: 'https://t.me/YOUR_CHANNEL', telegramPopup: true, telegramCooldownHours: 24,
+    retentionDays: 7
+};
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } };
+const writeJson = (f, v) => {
+    try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); }
+    catch (e) { console.warn('Save failed:', e.message); }
+};
+let cfg = { ...DEFAULT_CFG, ...readJson(CFG_FILE, {}) };
+let stats = readJson(STATS_FILE, { total: 0, failed: 0, days: {} });
+
+let statsTimer;
+function bump(kind) {
+    const day = new Date().toISOString().slice(0, 10);
+    const d = stats.days[day] || (stats.days[day] = { ok: 0, fail: 0 });
+    d[kind]++;
+    if (kind === 'ok') stats.total++; else stats.failed++;
+    const keys = Object.keys(stats.days).sort();
+    while (keys.length > 30) delete stats.days[keys.shift()];
+    clearTimeout(statsTimer);
+    statsTimer = setTimeout(() => writeJson(STATS_FILE, stats), 5000);
+}
+
+function cleanCfg(b) {
+    const bool = (v, d) => typeof v === 'boolean' ? v : d;
+    const num = (v, d, lo, hi) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+    const url = (v, d) => /^https?:\/\//i.test(String(v || '').trim()) ? String(v).trim().slice(0, 500) : d;
+    return {
+        downloadsEnabled: bool(b.downloadsEnabled, cfg.downloadsEnabled),
+        notice: String(b.notice == null ? cfg.notice : b.notice).slice(0, 300),
+        adsEnabled: bool(b.adsEnabled, cfg.adsEnabled),
+        adLink: url(b.adLink, cfg.adLink),
+        adCooldownMin: num(b.adCooldownMin, cfg.adCooldownMin, 0, 1440),
+        showBanners: bool(b.showBanners, cfg.showBanners),
+        telegramLink: url(b.telegramLink, cfg.telegramLink),
+        telegramPopup: bool(b.telegramPopup, cfg.telegramPopup),
+        telegramCooldownHours: num(b.telegramCooldownHours, cfg.telegramCooldownHours, 0, 720),
+        retentionDays: Math.round(num(b.retentionDays, cfg.retentionDays, 1, 365))
+    };
+}
+
+// Stateless signed token (12 ghante)
+const SECRET = crypto.createHash('sha256').update('fd-admin:' + ADMIN_PASSWORD).digest();
+const sign = s => crypto.createHmac('sha256', SECRET).update(s).digest('base64url');
+const makeToken = () => { const exp = String(Date.now() + 12 * 3600e3); return exp + '.' + sign(exp); };
+function validToken(t) {
+    const [exp, sig] = String(t || '').split('.');
+    if (!exp || !sig || Number(exp) < Date.now()) return false;
+    const a = Buffer.from(sig), b = Buffer.from(sign(exp));
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function adminOnly(req, res, next) {
+    const t = (req.headers.authorization || '').replace(/^Bearer /, '');
+    if (!ADMIN_PASSWORD || !validToken(t)) return res.status(401).json({ error: 'Login karo' });
+    next();
+}
+
+const fails = new Map();
+app.post('/api/admin/login', (req, res) => {
+    if (!ADMIN_PASSWORD) return res.status(503).json({ error: 'Server par ADMIN_PASSWORD set nahi hai' });
+    const f = fails.get(req.ip) || { n: 0, t: Date.now() };
+    if (Date.now() - f.t > 15 * 60e3) { f.n = 0; f.t = Date.now(); }
+    if (f.n >= 5) return res.status(429).json({ error: 'Bahut attempts. 15 min baad try karo' });
+    const h = s => crypto.createHash('sha256').update(String(s || '')).digest();
+    if (!crypto.timingSafeEqual(h(req.body && req.body.password), h(ADMIN_PASSWORD))) {
+        f.n++; fails.set(req.ip, f);
+        return res.status(401).json({ error: 'Galat password' });
+    }
+    fails.delete(req.ip);
+    res.json({ token: makeToken() });
+});
+app.get('/api/config', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.json(cfg); });
+app.get('/api/admin/config', adminOnly, (req, res) => res.json({ config: cfg, stats }));
+app.put('/api/admin/config', adminOnly, (req, res) => {
+    cfg = cleanCfg(req.body || {});
+    writeJson(CFG_FILE, cfg);
+    res.json({ config: cfg });
+});
+app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'admin.html')));
+
 // Source files / secrets ko public hone se roko
 app.use((req, res, next) => {
-    if (/^\/(server\.js|package(-lock)?\.json|node_modules|\.)/i.test(req.path)) return res.status(404).end();
+    if (/^\/(server\.js|package(-lock)?\.json|node_modules|data(\/|$)|\.)/i.test(req.path)) return res.status(404).end();
     next();
 });
 app.get('/sw.js', (req, res) => {
@@ -21,6 +119,7 @@ app.get('/ping', (req, res) => res.send('ok'));
 app.use(express.static(__dirname));
 
 app.get('/download', async (req, res) => {
+    if (!cfg.downloadsEnabled) return res.status(503).send(cfg.notice || 'Downloads abhi band hain. Thodi der baad try karo.');
     const videoUrl = req.query.url;
     const requestedQuality = req.query.quality || '360';
     
@@ -32,7 +131,7 @@ app.get('/download', async (req, res) => {
     const rapidApiUrl = `https://${rapidApiHost}/v1/social/autolink`;
 
     // Aapki dono RapidAPI keys
-    const apiKeys = [
+    const apiKeys = envKeys.length ? envKeys : [
         'a79029a42amsh34dd30872ea2f85p183dcbjsn3e284363d40b', // API Key 1
         '5790f8a63dmsh9d28171653380fep1aa04fjsne748a9af912c'  // API Key 2
     ];
@@ -73,7 +172,7 @@ app.get('/download', async (req, res) => {
     }
 
     if (!success || !downloadUrl) {
-        return res.status(404).send("Sabhi APIs ki limit khatam ho chuki hai ya video link nahi mila!");
+        bump('fail'); return res.status(404).send("Sabhi APIs ki limit khatam ho chuki hai ya video link nahi mila!");
     }
 
     try {
@@ -88,11 +187,12 @@ app.get('/download', async (req, res) => {
         res.setHeader('Content-Type', 'video/mp4');
         if (videoStream.headers['content-length']) res.setHeader('Content-Length', videoStream.headers['content-length']);
 
+        bump('ok');
         videoStream.data.pipe(res);
 
     } catch (streamError) {
         console.error("Stream Error:", streamError.message);
-        res.status(500).send("Server Error while streaming video!");
+        bump('fail'); res.status(500).send("Server Error while streaming video!");
     }
 });
 
