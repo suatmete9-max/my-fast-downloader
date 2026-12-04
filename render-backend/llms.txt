@@ -1,0 +1,23 @@
+# All-in-One Video Downloader
+
+> Free online tool to download Instagram Reels, TikTok videos (without watermark where available) and Facebook videos as MP4 files. No signup. Works in any browser on iPhone, Android, Windows and Mac, and can be installed as an app (PWA).
+
+## What it does
+- Paste a video link from Instagram, TikTok or Facebook and download it as MP4.
+- Choose quality: 720p, 480p, 360p or 240p.
+- Downloaded videos are also kept in "My Downloads" inside the app for a limited time and can be watched offline.
+
+## How to use
+1. Copy the video link (Share > Copy Link).
+2. Paste it into the box on the home page and choose a quality.
+3. Tap "Download Video".
+
+## Pages
+- [Home](__SITE_URL__/): the downloader and FAQ
+- [Privacy Policy](__SITE_URL__/privacy.html)
+- [Terms of Use](__SITE_URL__/terms.html)
+
+## Notes
+- Free to use, supported by ads.
+- Only download content you own or have permission to save.
+- Contact: developerappwebsite@gmail.com
