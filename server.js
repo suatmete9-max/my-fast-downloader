@@ -7,6 +7,17 @@ const http = require('http');
 const app = express();
 app.use(cors());
 app.use(express.json());
+// Source files / secrets ko public hone se roko
+app.use((req, res, next) => {
+    if (/^\/(server\.js|package(-lock)?\.json|node_modules|\.)/i.test(req.path)) return res.status(404).end();
+    next();
+});
+app.get('/sw.js', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.sendFile(__dirname + '/sw.js');
+});
+app.get('/ping', (req, res) => res.send('ok'));
 app.use(express.static(__dirname));
 
 app.get('/download', async (req, res) => {
@@ -75,6 +86,7 @@ app.get('/download', async (req, res) => {
 
         res.setHeader('Content-Disposition', `attachment; filename="Video_${requestedQuality}p.mp4"`);
         res.setHeader('Content-Type', 'video/mp4');
+        if (videoStream.headers['content-length']) res.setHeader('Content-Length', videoStream.headers['content-length']);
 
         videoStream.data.pipe(res);
 

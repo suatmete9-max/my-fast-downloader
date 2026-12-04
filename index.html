@@ -536,6 +536,38 @@
         }
 
     </style>
+    <!-- PWA -->
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#7928ca">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Downloader">
+    <link rel="apple-touch-icon" href="/icons/icon-192.png">
+    <style>
+        .dl-card{background:rgba(255,255,255,.96);border-radius:22px;padding:20px 18px;box-shadow:0 10px 30px rgba(0,0,0,.14);text-align:left}
+        .dl-card h2{margin:0 0 4px;font-size:20px;color:#182038}
+        .dl-sub{margin:0 0 12px;font-size:12px;color:#64748b}
+        .dl-top{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+        .dl-pill{border:0;border-radius:10px;padding:9px 13px;font:700 12px 'Poppins',sans-serif;color:#fff;cursor:pointer;text-decoration:none;background:#4f46e5}
+        .dl-pill.tg{background:#229ed9}
+        .dl-item{border:1px solid #e5e7eb;border-radius:12px;padding:11px;margin-bottom:9px;background:#fff}
+        .dl-item strong{display:block;font-size:13px;overflow-wrap:anywhere;color:#1e293b}
+        .dl-item span{font-size:11px;color:#64748b}
+        .dl-actions{display:flex;gap:7px;margin-top:8px;flex-wrap:wrap}
+        .dl-actions button{border:0;border-radius:8px;padding:7px 11px;font:700 12px 'Poppins',sans-serif;cursor:pointer;background:#eef2ff;color:#3730a3}
+        .dl-actions button.del{background:#fee2e2;color:#b91c1c}
+        .dl-empty{font-size:12px;color:#64748b;padding:6px 0}
+        .dl-bar{height:8px;border-radius:6px;background:#e5e7eb;overflow:hidden;margin-top:10px;display:none}
+        .dl-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff007f,#7928ca,#0284c7);transition:width .2s}
+        .fd-modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:18px;z-index:9999}
+        .fd-modal.show{display:flex}
+        .fd-modal .sheet{background:#fff;border-radius:22px;padding:24px 20px;max-width:380px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+        .fd-modal h3{margin:0 0 8px;font-size:20px;color:#182038}
+        .fd-modal p{margin:0 0 16px;font-size:13px;color:#4d5872;line-height:1.6}
+        .fd-modal .go{display:block;padding:13px;border-radius:14px;background:#229ed9;color:#fff;font-weight:800;text-decoration:none;margin-bottom:8px}
+        .fd-modal .later{background:none;border:0;color:#64748b;font:600 13px 'Poppins',sans-serif;cursor:pointer;padding:8px}
+        .fd-modal video{width:100%;max-height:70vh;border-radius:14px;background:#000}
+    </style>
 </head>
 
 
@@ -623,6 +655,35 @@
 
         <div id="status"></div>
 
+    </div>
+
+    <!-- MY DOWNLOADS (PWA) -->
+    <section class="dl-card" id="downloads">
+        <h2>📂 My Downloads</h2>
+        <p class="dl-sub">Downloaded videos yahan save rehti hain — baad mein offline bhi dekh sakte ho.</p>
+        <div class="dl-top">
+            <button class="dl-pill" id="installBtn" type="button" style="display:none">📲 Install App</button>
+            <a class="dl-pill tg" id="tgBtn" href="#" target="_blank" rel="noopener">✈ Join Telegram</a>
+        </div>
+        <div id="iosHint" class="dl-sub" style="display:none">iPhone: Share ⬆ → "Add to Home Screen" se app install karo.</div>
+        <div class="dl-bar" id="dlBar"><i id="dlBarFill"></i></div>
+        <div id="dlList"></div>
+    </section>
+
+    <div class="fd-modal" id="tgModal">
+        <div class="sheet">
+            <h3>🎉 Download ho gaya!</h3>
+            <p>Aur bhi useful software aur apps ke liye hamara Telegram channel join karo.</p>
+            <a class="go" id="tgGo" href="#" target="_blank" rel="noopener">✈ Join Telegram Channel</a>
+            <button class="later" id="tgLater" type="button">Baad mein</button>
+        </div>
+    </div>
+
+    <div class="fd-modal" id="playModal">
+        <div class="sheet">
+            <video id="playVideo" controls playsinline></video>
+            <button class="later" id="playClose" type="button">Close</button>
+        </div>
     </div>
 
     <!-- BANNER AD 3 (BOTTOM) -->
@@ -938,30 +999,202 @@
     }
 
     /* =====================================================
-       5. MAIN DOWNLOAD BUTTON EXECUTION
+       5. PWA: DOWNLOAD -> SAVE IN APP -> NOTIFY -> TELEGRAM
     ===================================================== */
-    function fetchVideo() {
-        const inputLink = document.getElementById('userInput').value.trim();
-        const quality = document.getElementById('qualitySelect').value;
-        const statusDiv = document.getElementById('status');
+    // TODO: apna Telegram channel link yahan daalo
+    const TELEGRAM_LINK = "https://t.me/YOUR_CHANNEL";
+    const TG_COOLDOWN = 24 * 60 * 60 * 1000;
+
+    const $ = id => document.getElementById(id);
+    document.querySelectorAll('#tgBtn, #tgGo').forEach(a => a.href = TELEGRAM_LINK);
+
+    // ---- IndexedDB ----
+    const dbReady = new Promise((resolve, reject) => {
+        const req = indexedDB.open('fd-db', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('files', { keyPath: 'id', autoIncrement: true });
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+    async function dbTx(mode, fn) {
+        const db = await dbReady;
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('files', mode);
+            const out = fn(tx.objectStore('files'));
+            tx.oncomplete = () => resolve(out && out.result);
+            tx.onerror = () => reject(tx.error);
+        });
+    }
+    const dbAdd = rec => dbTx('readwrite', s => s.add(rec));
+    const dbAll = () => dbTx('readonly', s => s.getAll());
+    const dbDel = id => dbTx('readwrite', s => s.delete(id));
+
+    // ---- helpers ----
+    const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+    function saveToDevice(blob, name) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+    function setStatus(color, bg, text) {
+        const d = document.createElement('div');
+        d.style.cssText = `background:${bg};color:${color};padding:12px;border-radius:10px;`;
+        d.textContent = text;
+        $('status').replaceChildren(d);
+    }
+
+    async function notifyDone(name) {
+        if (!('Notification' in window) || Notification.permission !== 'granted') return;
+        const opts = { body: name + ' — tap karke dekho', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: 'fd-done' };
+        try {
+            const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+            if (reg) await reg.showNotification('✅ Download complete', opts);
+            else new Notification('✅ Download complete', opts);
+        } catch (e) { console.warn('Notification failed', e); }
+    }
+
+    // ---- downloads list ----
+    async function renderList() {
+        const list = $('dlList');
+        const files = (await dbAll()).sort((a, b) => b.date - a.date);
+        list.replaceChildren();
+        if (!files.length) {
+            const e = document.createElement('div');
+            e.className = 'dl-empty';
+            e.textContent = 'Abhi koi download nahi hai.';
+            list.appendChild(e);
+            return;
+        }
+        files.forEach(f => {
+            const item = document.createElement('div');
+            item.className = 'dl-item';
+            const t = document.createElement('strong'); t.textContent = f.name;
+            const m = document.createElement('span'); m.textContent = fmtSize(f.size) + ' • ' + new Date(f.date).toLocaleString();
+            const acts = document.createElement('div'); acts.className = 'dl-actions';
+            const mk = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (cls) b.className = cls; b.onclick = fn; acts.appendChild(b); };
+            mk('▶ Play', '', () => playFile(f));
+            mk('⬇ Save', '', () => saveToDevice(f.blob, f.name));
+            mk('🗑 Delete', 'del', async () => { await dbDel(f.id); renderList(); });
+            item.append(t, m, acts);
+            list.appendChild(item);
+        });
+    }
+
+    let playUrl = null;
+    function playFile(f) {
+        const v = $('playVideo');
+        if (playUrl) URL.revokeObjectURL(playUrl);
+        playUrl = URL.createObjectURL(f.blob);
+        v.src = playUrl;
+        $('playModal').classList.add('show');
+        v.play().catch(() => {});
+    }
+    function closePlayer() {
+        const v = $('playVideo');
+        v.pause(); v.removeAttribute('src'); v.load();
+        if (playUrl) { URL.revokeObjectURL(playUrl); playUrl = null; }
+        $('playModal').classList.remove('show');
+    }
+    $('playClose').onclick = closePlayer;
+    $('playModal').onclick = e => { if (e.target === $('playModal')) closePlayer(); };
+
+    // ---- telegram popup ----
+    function maybeShowTelegram() {
+        const last = parseInt(localStorage.getItem('fd_tg_shown') || '0', 10);
+        if (Date.now() - last < TG_COOLDOWN) return;
+        localStorage.setItem('fd_tg_shown', Date.now());
+        $('tgModal').classList.add('show');
+    }
+    $('tgLater').onclick = () => $('tgModal').classList.remove('show');
+    $('tgGo').addEventListener('click', () => $('tgModal').classList.remove('show'));
+
+    // ---- main download ----
+    let busy = false;
+    async function fetchVideo() {
+        if (busy) return;
+        const inputLink = $('userInput').value.trim();
+        const quality = $('qualitySelect').value;
 
         if (!inputLink || (!inputLink.includes("http://") && !inputLink.includes("https://"))) {
-            statusDiv.innerHTML = "<div style='background:#fee2e2;color:#dc2626;padding:12px;border-radius:10px;'>Please enter a valid video link!</div>";
+            setStatus('#dc2626', '#fee2e2', 'Please enter a valid video link!');
             return;
         }
 
-        statusDiv.innerHTML = "<div style='background:#fef3c7;color:#d97706;padding:12px;border-radius:10px;'>Processing stream... ⏳</div>";
+        // permission must be asked from a user tap
+        if ('Notification' in window && Notification.permission === 'default') {
+            try { Notification.requestPermission(); } catch (e) {}
+        }
 
+        busy = true;
+        setStatus('#d97706', '#fef3c7', 'Processing stream... ⏳');
         triggerInstantAd();
         triggerVideoRewardAd();
 
-        const backendUrl = `/download?url=${encodeURIComponent(inputLink)}&quality=${quality}`;
-        window.location.href = backendUrl;
+        const bar = $('dlBar'), fill = $('dlBarFill');
+        try {
+            const res = await fetch(`/download?url=${encodeURIComponent(inputLink)}&quality=${quality}`);
+            if (!res.ok) throw new Error((await res.text()) || ('Error ' + res.status));
 
-        setTimeout(() => {
-            statusDiv.innerHTML = "<div style='background:#d1fae5;color:#059669;padding:12px;border-radius:10px;'>✅ Download Starting. Check downloads!</div>";
-        }, 5000);
+            const total = parseInt(res.headers.get('content-length') || '0', 10);
+            const reader = res.body.getReader();
+            const chunks = []; let got = 0;
+            bar.style.display = 'block'; fill.style.width = total ? '0%' : '30%';
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                chunks.push(value); got += value.length;
+                if (total) {
+                    const p = Math.round(got / total * 100);
+                    fill.style.width = p + '%';
+                    setStatus('#d97706', '#fef3c7', `Downloading... ${p}%`);
+                } else {
+                    setStatus('#d97706', '#fef3c7', `Downloading... ${fmtSize(got)}`);
+                }
+            }
+            const blob = new Blob(chunks, { type: res.headers.get('content-type') || 'video/mp4' });
+            const name = `Video_${quality}p_${Date.now()}.mp4`;
+
+            try { await dbAdd({ name, blob, size: blob.size, date: Date.now() }); }
+            catch (e) { console.warn('Could not store in app', e); }
+
+            saveToDevice(blob, name);               // phone ki downloads me bhi
+            setStatus('#059669', '#d1fae5', '✅ Download complete! "My Downloads" me dekho.');
+            await renderList();
+            notifyDone(name);
+            maybeShowTelegram();
+        } catch (err) {
+            console.error(err);
+            setStatus('#dc2626', '#fee2e2', 'Download fail: ' + (err.message || 'unknown error').slice(0, 140));
+        } finally {
+            busy = false;
+            setTimeout(() => { bar.style.display = 'none'; fill.style.width = '0'; }, 800);
+        }
     }
+
+    // ---- PWA: service worker + install ----
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(e => console.warn('SW failed', e)));
+        navigator.serviceWorker.addEventListener('message', e => {
+            if (e.data && e.data.type === 'open-downloads') $('downloads').scrollIntoView({ behavior: 'smooth' });
+        });
+    }
+    let deferredInstall = null;
+    window.addEventListener('beforeinstallprompt', e => {
+        e.preventDefault(); deferredInstall = e; $('installBtn').style.display = '';
+    });
+    $('installBtn').onclick = async () => {
+        if (!deferredInstall) return;
+        deferredInstall.prompt(); await deferredInstall.userChoice;
+        deferredInstall = null; $('installBtn').style.display = 'none';
+    };
+    window.addEventListener('appinstalled', () => { $('installBtn').style.display = 'none'; });
+    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    if (isIOS && !isStandalone) $('iosHint').style.display = '';
+
+    renderList();
+    if (location.hash === '#downloads') $('downloads').scrollIntoView();
 
     /* =====================================================
        6. RENDER ANTI-SLEEP PING SYSTEM (24/7 AWAKE)
