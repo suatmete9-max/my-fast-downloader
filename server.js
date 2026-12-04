@@ -26,7 +26,7 @@ const DEFAULT_CFG = {
     downloadsEnabled: true, notice: '',
     adsEnabled: true, adLink: 'https://omg10.com/4/11726573', adCooldownMin: 5, showBanners: true,
     telegramLink: 'https://t.me/YOUR_CHANNEL', telegramPopup: true, telegramCooldownHours: 24,
-    retentionDays: 7
+    retentionDays: 7, adTagHtml: '', adCloseDelaySec: 5
 };
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } };
 const writeJson = (f, v) => {
@@ -62,7 +62,9 @@ function cleanCfg(b) {
         telegramLink: url(b.telegramLink, cfg.telegramLink),
         telegramPopup: bool(b.telegramPopup, cfg.telegramPopup),
         telegramCooldownHours: num(b.telegramCooldownHours, cfg.telegramCooldownHours, 0, 720),
-        retentionDays: Math.round(num(b.retentionDays, cfg.retentionDays, 1, 365))
+        retentionDays: Math.round(num(b.retentionDays, cfg.retentionDays, 1, 365)),
+        adTagHtml: String(b.adTagHtml == null ? cfg.adTagHtml : b.adTagHtml).slice(0, 5000),
+        adCloseDelaySec: Math.round(num(b.adCloseDelaySec, cfg.adCloseDelaySec, 0, 30))
     };
 }
 
@@ -119,7 +121,7 @@ app.get('/ping', (req, res) => res.send('ok'));
 app.use(express.static(__dirname));
 
 app.get('/download', async (req, res) => {
-    if (!cfg.downloadsEnabled) return res.status(503).send(cfg.notice || 'Downloads abhi band hain. Thodi der baad try karo.');
+    if (!cfg.downloadsEnabled) return res.status(503).send(cfg.notice || 'Downloads are temporarily unavailable. Please try again later.');
     const videoUrl = req.query.url;
     const requestedQuality = req.query.quality || '360';
     
@@ -172,7 +174,7 @@ app.get('/download', async (req, res) => {
     }
 
     if (!success || !downloadUrl) {
-        bump('fail'); return res.status(404).send("Sabhi APIs ki limit khatam ho chuki hai ya video link nahi mila!");
+        bump('fail'); return res.status(404).send("Could not fetch this video. The link may be invalid, or the service limit has been reached. Please try again later.");
     }
 
     try {

@@ -12,6 +12,7 @@ body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;b
 .wrap{max-width:640px;margin:0 auto;display:grid;gap:12px}
 .card{background:#fff;border-radius:16px;padding:16px;box-shadow:0 2px 10px rgba(0,0,0,.07)}
 h1{margin:0;font-size:20px} h2{margin:0 0 10px;font-size:15px}
+textarea{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;font:12px monospace}
 label{display:block;font-size:12px;font-weight:600;color:#475569;margin:10px 0 4px}
 input[type=text],input[type=number],input[type=password],select{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;font-size:14px}
 .row{display:flex;align-items:center;gap:10px;margin:10px 0}
@@ -85,6 +86,8 @@ const FIELDS = [
   ['notice', 'text', 'Site notice (khali = hide)'],
   ['💰 Ads'],
   ['adsEnabled', 'bool', 'Download se pehle ad dikhao'],
+  ['adTagHtml', 'area', 'Fullscreen ad code (paste Monetag Interstitial tag). Khali = purana link-ad'],
+  ['adCloseDelaySec', 'num', 'Close (X) button kitne seconds baad aaye'],
   ['adLink', 'text', 'Ad link (Monetag direct link)'],
   ['adCooldownMin', 'num', 'Ad gap (minutes)'],
   ['showBanners', 'bool', 'Banner ads dikhao'],
@@ -113,13 +116,13 @@ function buildForm() {
   FIELDS.forEach(([key, type, label]) => {
     if (!type) { const h = document.createElement('h2'); h.textContent = key; h.style.marginTop = '16px'; f.appendChild(h); return; }
     const wrap = document.createElement('div');
-    const inp = document.createElement('input');
+    const inp = document.createElement(type === 'area' ? 'textarea' : 'input');
     if (type === 'bool') {
       wrap.className = 'row'; inp.type = 'checkbox';
       const sp = document.createElement('span'); sp.textContent = label;
       wrap.append(inp, sp);
     } else {
-      inp.type = type === 'num' ? 'number' : 'text';
+      if (type === 'area') inp.rows = 5; else inp.type = type === 'num' ? 'number' : 'text';
       const lb = document.createElement('label'); lb.textContent = label;
       wrap.append(lb, inp);
     }

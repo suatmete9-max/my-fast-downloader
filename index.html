@@ -651,7 +651,7 @@
         </select>
 
         <button class="btn-main" onclick="fetchVideo()">
-            ⬇ Download Video
+            <img src="/icons/favicon.png" alt="" width="26" height="26" style="vertical-align:middle;margin-right:8px"> Download Video
         </button>
 
         <a href="https://yt-downloader-rt9h.onrender.com/" class="btn-yt" target="_blank">
@@ -665,22 +665,22 @@
     <!-- MY DOWNLOADS (PWA) -->
     <section class="dl-card" id="downloads">
         <h2>📂 My Downloads</h2>
-        <p class="dl-sub" id="dlSub">Downloaded videos yahan save rehti hain — baad mein offline bhi dekh sakte ho.</p>
+        <p class="dl-sub" id="dlSub">Downloaded videos are saved here. You can watch them again anytime, even offline.</p>
         <div class="dl-top">
             <button class="dl-pill" id="installBtn" type="button" style="display:none">📲 Install App</button>
             <a class="dl-pill tg" id="tgBtn" href="#" target="_blank" rel="noopener">✈ Join Telegram</a>
         </div>
-        <div id="iosHint" class="dl-sub" style="display:none">iPhone: Share ⬆ → "Add to Home Screen" se app install karo.</div>
+        <div id="iosHint" class="dl-sub" style="display:none">iPhone: tap Share ⬆ → "Add to Home Screen" to install the app.</div>
         <div class="dl-bar" id="dlBar"><i id="dlBarFill"></i></div>
         <div id="dlList"></div>
     </section>
 
     <div class="fd-modal" id="tgModal">
         <div class="sheet">
-            <h3>🎉 Download ho gaya!</h3>
-            <p>Aur bhi useful software aur apps ke liye hamara Telegram channel join karo.</p>
+            <h3>🎉 Download complete!</h3>
+            <p>Join our Telegram channel for more useful software and apps.</p>
             <a class="go" id="tgGo" href="#" target="_blank" rel="noopener">✈ Join Telegram Channel</a>
-            <button class="later" id="tgLater" type="button">Baad mein</button>
+            <button class="later" id="tgLater" type="button">Maybe later</button>
         </div>
     </div>
 
@@ -793,7 +793,7 @@
 
     async function notifyDone(name) {
         if (!('Notification' in window) || Notification.permission !== 'granted') return;
-        const opts = { body: name + ' — tap karke dekho', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: 'fd-done' };
+        const opts = { body: name + ' — tap to view', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', tag: 'fd-done' };
         try {
             const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
             if (reg) await reg.showNotification('✅ Download complete', opts);
@@ -802,7 +802,7 @@
     }
 
     // ---- Admin config (cached copy turant, fresh copy background me) ----
-    const DEFAULT_CFG = { downloadsEnabled: true, notice: '', adsEnabled: true, adLink: MONETAG_DIRECT_LINK, adCooldownMin: 5, showBanners: true, telegramLink: "https://t.me/YOUR_CHANNEL", telegramPopup: true, telegramCooldownHours: 24, retentionDays: 7 };
+    const DEFAULT_CFG = { downloadsEnabled: true, notice: '', adsEnabled: true, adLink: MONETAG_DIRECT_LINK, adCooldownMin: 5, showBanners: true, telegramLink: "https://t.me/YOUR_CHANNEL", telegramPopup: true, telegramCooldownHours: 24, retentionDays: 7, adTagHtml: '', adCloseDelaySec: 5 };
     let CFG = DEFAULT_CFG;
     try { CFG = { ...DEFAULT_CFG, ...JSON.parse(localStorage.getItem('fd_cfg') || '{}') }; } catch (e) {}
     function applyConfig() {
@@ -810,7 +810,7 @@
         document.querySelectorAll('#tgBtn, #tgGo').forEach(a => a.href = CFG.telegramLink);
         $('tgBtn').style.display = CFG.telegramLink ? '' : 'none';
         document.querySelectorAll('.mini-banner-ad').forEach(a => a.style.display = CFG.showBanners ? '' : 'none');
-        $('dlSub').textContent = `Downloaded videos yahan save rehti hain (${CFG.retentionDays} din baad auto-delete) — offline bhi dekh sakte ho.`;
+        $('dlSub').textContent = `Downloaded videos are saved here and auto-deleted after ${CFG.retentionDays} days. You can watch them offline.`;
         const n = $('notice'); n.textContent = CFG.notice || ''; n.style.display = CFG.notice ? '' : 'none';
     }
     function loadConfig() {
@@ -824,7 +824,7 @@
 
     // ---- Ad: sirf download par, cooldown ke saath ----
     function adDue() {
-        if (!CFG.adsEnabled || !CFG.adLink) return false;
+        if (!CFG.adsEnabled || !(CFG.adTagHtml || CFG.adLink)) return false;
         const last = parseInt(localStorage.getItem('fd_last_ad') || '0', 10);
         return Date.now() - last >= CFG.adCooldownMin * 60000;
     }
@@ -841,6 +841,50 @@
             document.addEventListener('visibilitychange', onVis);
             const quick = setTimeout(() => { if (!left) done(); }, 1500);   // popunder: page wahin rahi
             const max = setTimeout(done, 90000);                           // safety
+        });
+    }
+
+    // ---- Fullscreen ad with close (X) button ----
+    function showFullscreenAd() {
+        return new Promise(resolve => {
+            localStorage.setItem('fd_last_ad', Date.now());
+            const prevOverflow = document.body.style.overflow;
+            const wrap = document.createElement('div');
+            wrap.style.cssText = 'position:fixed;inset:0;z-index:100000;background:#0b0b12;display:flex;flex-direction:column';
+            const bar = document.createElement('div');
+            bar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));color:#cbd5e1;font:600 12px Poppins,sans-serif';
+            const label = document.createElement('span');
+            label.textContent = 'Advertisement — your download starts after you close this';
+            const x = document.createElement('button');
+            x.type = 'button'; x.disabled = true;
+            x.style.cssText = 'flex:none;min-width:44px;height:36px;border:0;border-radius:18px;padding:0 14px;background:#fff;color:#111;font:800 14px Poppins,sans-serif;cursor:pointer;opacity:.6';
+            const frame = document.createElement('iframe');
+            frame.style.cssText = 'flex:1;width:100%;border:0;background:#0b0b12';
+            frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms');
+            frame.srcdoc = '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;min-height:100%;background:#0b0b12;display:flex;align-items:center;justify-content:center}</style></head><body>' + CFG.adTagHtml + '</body></html>';
+            let tick = null;
+            let left = Math.max(0, Math.round(CFG.adCloseDelaySec || 0));
+            const onKey = e => { if (e.key === 'Escape' && !x.disabled) close(); };
+            function close() {
+                clearInterval(tick);
+                document.removeEventListener('keydown', onKey);
+                wrap.remove();
+                document.body.style.overflow = prevOverflow;
+                resolve();
+            }
+            function enable() { x.disabled = false; x.style.opacity = '1'; x.textContent = '✕ Close'; x.onclick = close; }
+            if (left > 0) {
+                x.textContent = 'Close in ' + left;
+                tick = setInterval(() => {
+                    left--;
+                    if (left <= 0) { clearInterval(tick); enable(); } else x.textContent = 'Close in ' + left;
+                }, 1000);
+            } else enable();
+            document.addEventListener('keydown', onKey);
+            bar.append(label, x);
+            wrap.append(bar, frame);
+            document.body.style.overflow = 'hidden';
+            document.body.appendChild(wrap);
         });
     }
 
@@ -863,7 +907,7 @@
         if (!files.length) {
             const e = document.createElement('div');
             e.className = 'dl-empty';
-            e.textContent = 'Abhi koi download nahi hai.';
+            e.textContent = 'No downloads yet.';
             list.appendChild(e);
             return;
         }
@@ -872,11 +916,11 @@
             item.className = 'dl-item';
             const t = document.createElement('strong'); t.textContent = f.name;
             const m = document.createElement('span'); const left = Math.max(0, Math.ceil((f.date + CFG.retentionDays * 86400000 - Date.now()) / 86400000));
-            m.textContent = fmtSize(f.size) + ' • ' + new Date(f.date).toLocaleString() + ' • ' + left + ' din baad delete';
+            m.textContent = fmtSize(f.size) + ' • ' + new Date(f.date).toLocaleString() + ' • deletes in ' + left + ' day' + (left === 1 ? '' : 's');
             const acts = document.createElement('div'); acts.className = 'dl-actions';
             const mk = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (cls) b.className = cls; b.onclick = fn; acts.appendChild(b); };
             mk('▶ Play', '', () => playFile(f));
-            mk('⬇ Save', '', () => saveToDevice(f.blob, f.name));
+            mk('Save', '', () => saveToDevice(f.blob, f.name));
             mk('🗑 Delete', 'del', async () => { await dbDel(f.id); renderList(); });
             item.append(t, m, acts);
             list.appendChild(item);
@@ -930,13 +974,13 @@
         }
 
         if (!CFG.downloadsEnabled) {
-            setStatus('#dc2626', '#fee2e2', CFG.notice || 'Downloads abhi band hain. Thodi der baad try karo.');
+            setStatus('#dc2626', '#fee2e2', CFG.notice || 'Downloads are temporarily unavailable. Please try again later.');
             return;
         }
         busy = true;
         if (adDue()) {
-            setStatus('#7c3aed', '#ede9fe', 'Ad band karo — phir download shuru hoga ⏳');
-            await showAdThenContinue();
+            setStatus('#7c3aed', '#ede9fe', 'Close the ad to start your download ⏳');
+            await (CFG.adTagHtml ? showFullscreenAd() : showAdThenContinue());
         }
         setStatus('#d97706', '#fef3c7', 'Processing stream... ⏳');
 
@@ -968,14 +1012,14 @@
             catch (e) { console.warn('Could not store in app', e); }
 
             saveToDevice(blob, name);               // phone ki downloads me bhi
-            setStatus('#059669', '#d1fae5', '✅ Download complete! "My Downloads" me dekho.');
+            setStatus('#059669', '#d1fae5', '✅ Download complete! Find it in "My Downloads".');
             await renderList();
             purgeOld();
             notifyDone(name);
             maybeShowTelegram();
         } catch (err) {
             console.error(err);
-            setStatus('#dc2626', '#fee2e2', 'Download fail: ' + (err.message || 'unknown error').slice(0, 140));
+            setStatus('#dc2626', '#fee2e2', 'Download failed: ' + (err.message || 'unknown error').slice(0, 140));
         } finally {
             busy = false;
             setTimeout(() => { bar.style.display = 'none'; fill.style.width = '0'; }, 800);
